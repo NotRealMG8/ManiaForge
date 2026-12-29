@@ -1,0 +1,3 @@
+# Cuando Google AdSense (u otra red) apruebe tu dominio propio,
+# reemplaza esta línea con el registro exacto que te den. Ejemplo:
+# google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0

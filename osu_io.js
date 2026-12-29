@@ -28,6 +28,7 @@ window.OsuIO = (function () {
       beatLength: 500
     };
     const notes = [];
+    const timingPoints = [];
     let gotFirstTiming = false;
 
     for (let raw of lines) {
@@ -63,6 +64,17 @@ window.OsuIO = (function () {
         if (p.length >= 2) {
           const offset = parseFloat(p[0]);
           const beatLen = parseFloat(p[1]);
+          timingPoints.push({
+            raw: line,
+            offset,
+            beatLen,
+            meter: p[2] ? parseInt(p[2], 10) : 4,
+            sampleSet: p[3] ? parseInt(p[3], 10) : 1,
+            sampleIndex: p[4] ? parseInt(p[4], 10) : 0,
+            volume: p[5] ? parseInt(p[5], 10) : 60,
+            uninherited: p[6] ? parseInt(p[6], 10) : (beatLen > 0 ? 1 : 0),
+            effects: p[7] ? parseInt(p[7], 10) : 0
+          });
           if (beatLen > 0 && !gotFirstTiming) {
             meta.offset = Math.round(offset);
             meta.beatLength = beatLen;
@@ -90,7 +102,7 @@ window.OsuIO = (function () {
     }
 
     const profile = analyzeMapStyle(notes, meta, fileName);
-    return { meta, notes, profile };
+    return { meta, notes, profile, timingPoints };
   }
 
   function analyzeMapStyle(notes, meta, label) {
@@ -420,7 +432,7 @@ window.OsuIO = (function () {
     return { maps, audioEntries, imageEntries };
   }
 
-  function exportOsu(notes, meta) {
+  function exportOsu(notes, meta, timingPointsRaw = null) {
     const keys = meta.keys || 4;
     const bpm = Math.max(20, Number(meta.bpm) || 120);
     const beatLen = 60000 / bpm;
@@ -479,7 +491,9 @@ window.OsuIO = (function () {
       '//Storyboard Sound Samples',
       '',
       '[TimingPoints]',
-      `${offset},${beatLen.toFixed(12)},4,1,0,60,1,0`,
+      ...(Array.isArray(timingPointsRaw) && timingPointsRaw.length > 0
+        ? timingPointsRaw
+        : [`${offset},${beatLen.toFixed(12)},4,1,0,60,1,0`]),
       '',
       '[HitObjects]'
     ];

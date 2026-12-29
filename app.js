@@ -974,6 +974,122 @@
     }
   }
 
+  // === RENDER DE DANS (4 SLOTS .OSZ) ===
+  function renderDanSlots() {
+    const list = el('danSlotList');
+    if (!list || !window.DanBuilder) return;
+    list.innerHTML = '';
+
+    const sfxInfo = window.DanBuilder.getSfxInfo();
+    const sfxBadge = el('danSfxBadge');
+    if (sfxBadge) sfxBadge.textContent = sfxInfo.name;
+
+    const slots = window.DanBuilder.getSlots();
+    for (let i = 0; i < slots.length; i++) {
+      const s = slots[i];
+      const card = document.createElement('div');
+      card.className = 'dan-slot-card' + (s ? '' : ' empty');
+
+      const head = document.createElement('div');
+      head.className = 'dan-slot-head';
+
+      const left = document.createElement('div');
+      left.style.cssText = 'display:flex;align-items:center;gap:5px;';
+      left.innerHTML = `<span class="dan-pos-badge">#${i + 1}</span>`;
+
+      const posSel = document.createElement('select');
+      posSel.title = 'Cambiar posición en el Dan';
+      posSel.style.cssText = 'background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:1px 3px;font-size:10px;';
+      for (let p = 0; p < slots.length; p++) {
+        const opt = document.createElement('option');
+        opt.value = p;
+        opt.textContent = `Pos ${p + 1}`;
+        if (p === i) opt.selected = true;
+        posSel.appendChild(opt);
+      }
+      posSel.onchange = e => {
+        const target = parseInt(e.target.value, 10);
+        window.DanBuilder.moveSlot(i, target);
+        renderDanSlots();
+      };
+      left.appendChild(posSel);
+
+      const right = document.createElement('div');
+      right.style.cssText = 'display:flex;gap:3px;';
+
+      const loadLbl = document.createElement('label');
+      loadLbl.className = 'btn btn-xs';
+      loadLbl.textContent = s ? 'Cambiar' : 'Cargar .osz';
+      const fi = document.createElement('input');
+      fi.type = 'file';
+      fi.accept = '.osz';
+      fi.hidden = true;
+      fi.onchange = async e => {
+        const file = e.target.files[0];
+        if (!file) return;
+        try {
+          showToast(`Cargando ${file.name} en posición #${i + 1}...`);
+          await window.DanBuilder.loadOszIntoSlot(i, file);
+          renderDanSlots();
+          showToast(`Cargado en #${i + 1}: ${file.name}`);
+        } catch (err) {
+          console.error(err);
+          showToast(err.message || `Error cargando ${file.name}`, 4000);
+        }
+        e.target.value = '';
+      };
+      loadLbl.appendChild(fi);
+      right.appendChild(loadLbl);
+
+      if (s) {
+        const delBtn = document.createElement('button');
+        delBtn.className = 'btn btn-xs btn-danger';
+        delBtn.textContent = '×';
+        delBtn.title = 'Quitar mapa de esta posición';
+        delBtn.onclick = () => {
+          window.DanBuilder.clearSlot(i);
+          renderDanSlots();
+        };
+        right.appendChild(delBtn);
+      }
+
+      head.appendChild(left);
+      head.appendChild(right);
+      card.appendChild(head);
+
+      if (s) {
+        const cur = s.maps[s.selectedIdx] || s.maps[0];
+        const metaLine = document.createElement('div');
+        metaLine.className = 'dan-slot-meta ok';
+        metaLine.textContent = `${cur.meta.artist} - ${cur.meta.title} (${cur.meta.bpm} BPM · ${cur.notes.length} notas)`;
+        card.appendChild(metaLine);
+
+        const diffSel = document.createElement('select');
+        diffSel.className = 'stem-full-select';
+        diffSel.title = 'Elegir dificultad de este .osz';
+        s.maps.forEach((m, idx) => {
+          const o = document.createElement('option');
+          o.value = idx;
+          o.textContent = `${m.meta.version} (${m.meta.keys}K · ${m.notes.length} notas)`;
+          if (idx === s.selectedIdx) o.selected = true;
+          diffSel.appendChild(o);
+        });
+        diffSel.onchange = e => {
+          window.DanBuilder.setSlotDiff(i, parseInt(e.target.value, 10));
+          renderDanSlots();
+        };
+        card.appendChild(diffSel);
+      } else {
+        const emptyLine = document.createElement('div');
+        emptyLine.className = 'dan-slot-meta';
+        emptyLine.textContent = 'Vacío — carga un .osz para esta posición';
+        card.appendChild(emptyLine);
+      }
+
+      list.appendChild(card);
+    }
+  }
+
   function renderRefs() {
     const list = el('refList');
     list.innerHTML = '';
@@ -1899,11 +2015,103 @@
     };
   }
 
+  // === CONTROLES DEL CREADOR DE DANS ===
+  if (el('btnDanPreviewSfx')) {
+    el('btnDanPreviewSfx').onclick = () => {
+      window.DanBuilder.previewSfx(msg => showToast(msg, 4500));
+    };
+  }
+  if (el('danCustomSfxInput')) {
+    el('danCustomSfxInput').onchange = async e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const res = await window.DanBuilder.loadCustomSfx(file);
+        renderDanSlots();
+        showToast(`Sonido de transición cargado: ${res.name}`);
+      } catch (err) {
+        showToast(err.message || 'No se pudo cargar ese sonido.', 4500);
+      }
+      e.target.value = '';
+    };
+  }
+  if (el('btnDanResetSfx')) {
+    el('btnDanResetSfx').onclick = () => {
+      window.DanBuilder.resetSfxToDefault();
+      renderDanSlots();
+      showToast('Sonido restaurado al efecto por defecto.');
+    };
+  }
+
+  function readDanOptions() {
+    return {
+      danTitle: (el('danTitleInput').value || '').trim() || 'My Dan Course',
+      danArtist: 'Various Artists',
+      danVersion: (el('danVersionInput').value || '').trim() || 'Dan 4K',
+      danCreator: el('metaCreator').value.trim() || 'ManiaForge',
+      sampleRate: parseInt(el('danSampleRate').value, 10) || 32000,
+      hp: parseFloat(el('danHpInput').value) || 8,
+      od: parseFloat(el('danOdInput').value) || 8
+    };
+  }
+
+  if (el('btnExportDanOsz')) {
+    el('btnExportDanOsz').onclick = async () => {
+      const btn = el('btnExportDanOsz');
+      btn.disabled = true;
+      try {
+        const res = await window.DanBuilder.buildDanCourse(
+          readDanOptions(),
+          msg => showToast(msg, 6000)
+        );
+        triggerDownload(res.oszBlob, res.safeOszName);
+        showToast(`🏆 Dan exportado: ${res.safeOszName} (${res.notes.length} notas · ${res.audioSizeMb} MB)`, 5000);
+      } catch (err) {
+        console.error(err);
+        showToast(err.message || 'No se pudo exportar el Dan.', 4500);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  }
+
+  if (el('btnPreviewDanEditor')) {
+    el('btnPreviewDanEditor').onclick = async () => {
+      const btn = el('btnPreviewDanEditor');
+      btn.disabled = true;
+      try {
+        const res = await window.DanBuilder.buildDanCourse(
+          readDanOptions(),
+          msg => showToast(msg, 6000)
+        );
+        await window.AudioEngine.loadBytes(res.wavBytes, 'audio.wav');
+        pushUndo();
+        notes = res.notes;
+        bpm = res.meta.bpm;
+        offset = res.meta.offset;
+        syncTimingInputs();
+        updateMasterBadges();
+        el('metaTitle').value = res.meta.title;
+        el('metaArtist').value = res.meta.artist;
+        el('metaVersion').value = res.meta.version;
+        updateStats();
+        window.AudioEngine.seek(0);
+        showToast(`🏆 Dan cargado en el editor (${notes.length} notas · ${formatTime(res.totalDurationMs).slice(0, 5)})`, 4500);
+      } catch (err) {
+        console.error(err);
+        showToast(err.message || 'No se pudo cargar el Dan en el editor.', 4500);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  }
+
   // === INICIALIZACIÓN ===
   renderPatterns();
   renderStems();
   renderPrioritySections();
   renderRefSections();
+  renderDanSlots();
   renderRefs();
   updateMasterBadges();
   updateStats();
